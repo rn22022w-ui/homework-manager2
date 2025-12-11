@@ -420,10 +420,31 @@ def homework_tab():
         st.write("現在登録されている宿題はありません。")
         return
 
+    # 🔍 検索ボックス（科目名・内容どちらにも部分一致）
+    search_query = st.text_input(
+        "科目名やキーワードで検索（部分一致）",
+        value="",
+        key="hw_search",
+    )
+
+    if search_query.strip():
+        q = search_query.strip().lower()
+        filtered_rows = [
+            row
+            for row in rows
+            if (q in row[1].lower()) or (q in row[2].lower())
+        ]
+    else:
+        filtered_rows = rows
+
+    if not filtered_rows:
+        st.write("条件に一致する宿題はありません。")
+        return
+
     today = date.today()
 
     # 1件ずつカード風に表示（スマホで見やすいように）
-    for hw_id, subject, content, due_str, status in rows:
+    for hw_id, subject, content, due_str, status in filtered_rows:
         st.markdown('<div class="card">', unsafe_allow_html=True)
 
         # 上段：科目・締切
