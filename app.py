@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import sqlite3
 import json
 import os
@@ -7,6 +8,59 @@ from datetime import date, datetime
 
 DB_PATH = "homework.db"
 UPLOAD_DIR = "uploads"  # 課題解答例ファイルの保存先
+
+
+# =========================
+# 共通：CSS（レスポンシブ調整）
+# =========================
+def inject_css():
+    st.markdown(
+        """
+        <style>
+        /* 全体のベース調整 */
+        .block-container {
+            padding-top: 1.2rem;
+            padding-bottom: 3rem;
+        }
+
+        /* カード風の枠 */
+        .card {
+            padding: 0.9rem 1.0rem;
+            margin-bottom: 0.9rem;
+            border-radius: 0.7rem;
+            border: 1px solid #dddddd;
+            background-color: #ffffff;
+        }
+
+        /* スマホ向け調整 */
+        @media (max-width: 768px) {
+            .block-container {
+                padding-left: 0.6rem;
+                padding-right: 0.6rem;
+                padding-top: 0.8rem;
+            }
+
+            /* ボタンは横幅いっぱいに */
+            .stButton button, .stDownloadButton button {
+                width: 100%;
+            }
+
+            /* タブの文字が折り返しやすいように */
+            button[data-baseweb="tab"] {
+                padding-left: 0.4rem;
+                padding-right: 0.4rem;
+                font-size: 0.9rem;
+            }
+
+            /* 小さめテキスト用 */
+            .small-text {
+                font-size: 0.85rem;
+            }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 # =========================
@@ -216,7 +270,6 @@ def timetable_tab():
     st.write("曜日（**月〜金**）×時限（**1/2限, 3/4限, 5/6限, 7/8限**）の時間割を入力します。")
     st.write("ここに入力した科目名は、宿題登録ページや解答例ページの科目リストにも反映されます。")
 
-    # 既存時間割読み込み
     current = load_timetable()
 
     # 初回のみ session_state を DB で初期化
@@ -226,7 +279,8 @@ def timetable_tab():
             if widget_key not in st.session_state:
                 st.session_state[widget_key] = current.get((w_key, p_key), "")
 
-    # 表形式で入力
+    st.markdown("#### 時間割入力")
+
     with st.form("timetable_form"):
         # ヘッダ行
         head_cols = st.columns(len(WEEKDAYS) + 1)
@@ -250,7 +304,6 @@ def timetable_tab():
         submitted = st.form_submit_button("時間割を保存")
 
     if submitted:
-        # session_state から dict を組み立てて保存
         new_data = {}
         for w_key, _ in WEEKDAYS:
             for p_key, _ in PERIODS:
@@ -265,7 +318,7 @@ def timetable_tab():
 
     col1, col2 = st.columns(2)
 
-    # ---- JSON ダウンロード ----
+    # JSON ダウンロード
     with col1:
         st.markdown("#### JSON ダウンロード")
 
@@ -286,7 +339,7 @@ def timetable_tab():
             mime="application/json",
         )
 
-    # ---- JSON インポート ----
+    # JSON インポート
     with col2:
         st.markdown("#### JSON インポート")
 
@@ -334,6 +387,7 @@ def homework_tab():
 
     st.markdown("### 宿題を登録")
 
+    # 科目入力
     if subjects_from_timetable:
         base_options = subjects_from_timetable + ["その他（手入力）"]
         selected = st.selectbox("科目（時間割から選択）", base_options)
@@ -368,21 +422,20 @@ def homework_tab():
 
     today = date.today()
 
+    # 1件ずつカード風に表示（スマホで見やすいように）
     for hw_id, subject, content, due_str, status in rows:
-        cols = st.columns([2, 4, 2, 2, 1])
+        st.markdown('<div class="card">', unsafe_allow_html=True)
 
+        # 上段：科目・締切
         try:
             due_obj = datetime.strptime(due_str, "%Y-%m-%d").date()
         except Exception:
             due_obj = None
 
-        with cols[0]:
+        top_cols = st.columns([2, 2])
+        with top_cols[0]:
             st.markdown(f"**{subject}**")
-
-        with cols[1]:
-            st.write(content)
-
-        with cols[2]:
+        with top_cols[1]:
             if due_obj:
                 label = f"提出日: {due_obj.strftime('%Y-%m-%d')}"
                 if due_obj < today:
@@ -393,7 +446,12 @@ def homework_tab():
             else:
                 st.write(f"提出日: {due_str}")
 
-        with cols[3]:
+        # 内容
+        st.write(content)
+
+        # 下段：ステータス変更＋削除ボタン
+        bottom_cols = st.columns([3, 1])
+        with bottom_cols[0]:
             options = ["未着手", "作業中", "完了"]
             try:
                 idx = options.index(status)
@@ -408,11 +466,12 @@ def homework_tab():
             if new_status != status:
                 update_homework_status(hw_id, new_status)
                 st.rerun()
-
-        with cols[4]:
+        with bottom_cols[1]:
             if st.button("削除", key=f"delete_{hw_id}"):
                 delete_homework(hw_id)
                 st.rerun()
+
+        st.markdown("</div>", unsafe_allow_html=True)
 
 
 # ===================
@@ -423,7 +482,7 @@ def answer_examples_tab():
 
     st.write(
         "科目を選び、PDF / JPG / PNG 形式の解答例ファイルをアップロードして共有します。"
-        "画像はその場で表示、PDFは新しいタブで開けるリンクを表示します。"
+        "画像はその場で表示、PDFは画面内にビューアを埋め込んで表示します。"
     )
 
     timetable = load_timetable()
@@ -431,6 +490,7 @@ def answer_examples_tab():
 
     st.markdown("### 解答例をアップロード")
 
+    # 科目入力
     if subjects_from_timetable:
         base_options = subjects_from_timetable + ["その他（手入力）"]
         selected = st.selectbox("科目（時間割から選択）", base_options, key="ans_subject_select")
@@ -496,55 +556,59 @@ def answer_examples_tab():
         st.write("条件に一致する解答例はありません。")
         return
 
+    # 解答例もカード風に表示
     for ans_id, subject, file_name, file_path, mime_type, uploaded_at in filtered:
-        st.markdown("---")
-        cols = st.columns([3, 3, 2, 2])
+        st.markdown('<div class="card">', unsafe_allow_html=True)
 
-        with cols[0]:
+        # 上段：科目＋ファイル名
+        top_cols = st.columns([3, 2])
+        with top_cols[0]:
             st.markdown(f"**科目:** {subject}")
             st.write(f"ファイル名: {file_name}")
+        with top_cols[1]:
             st.caption(f"アップロード日時: {uploaded_at}")
             st.write(f"形式: {mime_type}")
 
-        # ウェブ上で閲覧
-        with cols[1]:
-            st.markdown("**ウェブ上で閲覧**")
-            if os.path.exists(file_path):
-                # 画像: その場で表示
-                if mime_type.startswith("image/"):
-                    st.image(file_path, use_column_width=True)
-                # PDF: 新しいタブで開くリンク
-                elif mime_type == "application/pdf" or file_name.lower().endswith(".pdf"):
-                    try:
-                        with open(file_path, "rb") as f:
-                            pdf_bytes = f.read()
-                        b64_pdf = base64.b64encode(pdf_bytes).decode("utf-8")
-                        href = f'<a href="data:application/pdf;base64,{b64_pdf}" target="_blank">新しいタブで開く</a>'
-                        st.markdown(href, unsafe_allow_html=True)
-                    except Exception as e:
-                        st.error(f"PDF のリンク生成に失敗しました: {e}")
-                else:
-                    st.info("このファイル形式のプレビューには対応していません。")
+        # 閲覧エリア
+        st.markdown("**ウェブ上で閲覧**")
+        if os.path.exists(file_path):
+            # 画像
+            if mime_type.startswith("image/"):
+                st.image(file_path, use_column_width=True)
+            # PDF
+            elif mime_type == "application/pdf" or file_name.lower().endswith(".pdf"):
+                try:
+                    with open(file_path, "rb") as f:
+                        pdf_bytes = f.read()
+                    b64_pdf = base64.b64encode(pdf_bytes).decode("utf-8")
+                    pdf_html = f"""
+                    <iframe src="data:application/pdf;base64,{b64_pdf}"
+                            width="100%" height="500"
+                            type="application/pdf"></iframe>
+                    """
+                    components.html(pdf_html, height=500)
+                except Exception as e:
+                    st.error(f"PDF のプレビューに失敗しました: {e}")
             else:
-                st.error("ファイルが見つかりませんでした。")
+                st.info("このファイル形式のプレビューには対応していません。")
+        else:
+            st.error("ファイルが見つかりませんでした。")
 
-        # ダウンロード
-        with cols[2]:
-            st.markdown("**ダウンロード**")
-            if os.path.exists(file_path):
-                with open(file_path, "rb") as f:
-                    st.download_button(
-                        label="ダウンロード",
-                        data=f,
-                        file_name=file_name,
-                        mime=mime_type,
-                        key=f"download_{ans_id}",
-                    )
-            else:
-                st.error("ファイルが見つかりませんでした。")
+        # ダウンロードボタン
+        st.markdown("**ダウンロード**")
+        if os.path.exists(file_path):
+            with open(file_path, "rb") as f:
+                st.download_button(
+                    label="ダウンロード",
+                    data=f,
+                    file_name=file_name,
+                    mime=mime_type,
+                    key=f"download_{ans_id}",
+                )
+        else:
+            st.error("ファイルが見つかりませんでした。")
 
-        with cols[3]:
-            st.empty()
+        st.markdown("</div>", unsafe_allow_html=True)
 
 
 # ===================
@@ -552,10 +616,10 @@ def answer_examples_tab():
 # ===================
 def main():
     st.set_page_config(page_title="課題管理アプリ", layout="wide")
+    inject_css()
     st.title("課題管理アプリ")
 
     os.makedirs(UPLOAD_DIR, exist_ok=True)
-
     init_db()
 
     tab1, tab2, tab3 = st.tabs(["時間割", "宿題", "課題解答例"])
